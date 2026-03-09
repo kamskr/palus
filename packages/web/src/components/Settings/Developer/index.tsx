@@ -1,6 +1,7 @@
 import NotLoggedIn from "@/components/Shared/NotLoggedIn";
 import PageLayout from "@/components/Shared/PageLayout";
 import { useAccountStore } from "@/store/persisted/useAccountStore";
+import LensMiniWidget from "./LensMiniWidget";
 import Tokens from "./Tokens";
 
 const DeveloperSettings = () => {
@@ -12,6 +13,7 @@ const DeveloperSettings = () => {
 
   return (
     <PageLayout title="Developer settings">
+      <LensMiniWidget />
       <Tokens />
     </PageLayout>
   );
