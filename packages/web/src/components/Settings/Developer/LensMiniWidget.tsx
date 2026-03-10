@@ -1,15 +1,15 @@
 import { ArrowPathIcon, SparklesIcon } from "@heroicons/react/24/outline";
 import { LensMiniFrame } from "@lens-mini/react";
 import type { GraphQLPayload, LensRequest } from "@lens-mini/sdk";
-import { useMemo, useState } from "react";
-import { Button, Card, CardHeader, H6 } from "@/components/Shared/UI";
+import { useMemo, useRef, useState } from "react";
+import { Button, Card, CardHeader, H6, Input } from "@/components/Shared/UI";
 import getAvatar from "@/helpers/getAvatar";
 import { isTokenExpiringSoon, refreshTokens } from "@/helpers/tokenManager";
 import { useAccountStore } from "@/store/persisted/useAccountStore";
 import { hydrateAuthTokens } from "@/store/persisted/useAuthStore";
 import { LENS_API_URL } from "../../../../../indexer/apollo/httpLink";
 
-const MINI_URI =
+const DEFAULT_miniUri =
   "lens://979b8cd0eb79169467acf17c5acd95214a7540785734dbcad57ce53a982c478b";
 
 interface LogEntry {
@@ -21,6 +21,8 @@ interface LogEntry {
 const LensMiniWidget = () => {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
+  const [miniUri, setMiniUri] = useState(DEFAULT_miniUri);
+  const inputRef = useRef<HTMLInputElement>(null);
   const { currentAccount, isSignless } = useAccountStore();
 
   const appendLog = (event: string, payload: unknown) => {
@@ -60,6 +62,27 @@ const LensMiniWidget = () => {
             result?.errors?.[0]?.message ||
               `Lens API request failed with ${response.status}`
           );
+        }
+
+        // Check for GraphQL-level errors
+        if (result?.errors?.length) {
+          throw new Error(result.errors[0].message);
+        }
+
+        // Detect transaction response types in mutation results.
+        // The Lens API returns union types — only PostResponse (signless)
+        // means the transaction is already on-chain. Other variants need
+        // wallet signing which the mini bridge doesn't handle yet.
+        const data = result?.data;
+        if (data) {
+          const mutationResult = Object.values(data)[0] as
+            | { __typename?: string; reason?: string }
+            | undefined;
+          if (mutationResult?.__typename === "TransactionWillFail") {
+            throw new Error(
+              `Transaction will fail: ${mutationResult.reason ?? "unknown reason"}`
+            );
+          }
         }
 
         return result;
@@ -122,20 +145,23 @@ const LensMiniWidget = () => {
             Real <code>LensMiniFrame</code>. fetched from Grove. mounted through
             the SDK bridge.
           </p>
-          <code className="block overflow-x-auto rounded-2xl border border-gray-200 bg-gray-50 px-3 py-2 text-gray-700 text-xs dark:border-gray-800 dark:bg-gray-950 dark:text-gray-200">
-            {MINI_URI}
-          </code>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <Button
-            className="gap-x-1.5"
-            icon={<ArrowPathIcon className="size-4" />}
-            onClick={() => setReloadKey((currentKey) => currentKey + 1)}
-            size="sm"
-          >
-            Reload mini
-          </Button>
+          <div className="flex gap-2">
+            <Input
+              className="text-xs"
+              onChange={(e) => setMiniUri(e.target.value)}
+              placeholder="lens://..."
+              ref={inputRef}
+              value={miniUri}
+            />
+            <Button
+              className="gap-x-1.5"
+              icon={<ArrowPathIcon className="size-4" />}
+              onClick={() => setReloadKey((currentKey) => currentKey + 1)}
+              size="sm"
+            >
+              Load
+            </Button>
+          </div>
         </div>
 
         <div className="overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 p-2 dark:border-gray-800 dark:bg-gray-950">
@@ -170,7 +196,7 @@ const LensMiniWidget = () => {
               );
             }}
             style={{ minHeight: "320px" }}
-            uri={MINI_URI}
+            uri={miniUri}
             user={
               currentAccount
                 ? {
